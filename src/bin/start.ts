@@ -5,6 +5,7 @@ import { Logger, Debug as LoggerDebug } from '@novice1/logger';
 import type { Command } from 'commander';
 import watch from './watch.js';
 import { Kaukau } from '../kaukau.js';
+import { resolveIsolate } from '../parse-options.js';
 import type { IParameters, KaukauOptions } from '../options.js';
 
 const debug = Logger.debugger('kaukau:cmd:start');
@@ -82,19 +83,10 @@ function startFactory(program: Command): () => Promise<void> {
       LoggerDebug.enable('kaukau:*');
     }
 
-    // --isolate
-    if (opts.isolate !== undefined) {
-      options.isolate = { require: [], execArgv: [] };
-    }
-
     // --require
     if (opts.require) {
       opts.require.forEach(function (mod: string) {
         debug.trace('--require', mod);
-        if (options.isolate && typeof options.isolate === 'object' && Array.isArray(options.isolate.require)) {
-          debug.trace('Requiring module in isolate mode:', mod);
-          options.isolate.require.push(mod);
-        }
         require(mod);
       });
     }
@@ -103,10 +95,6 @@ function startFactory(program: Command): () => Promise<void> {
     if (opts.import) {
       for (const mod of opts.import) {
         debug.trace('--import', mod);
-        if (options.isolate && typeof options.isolate === 'object' && Array.isArray(options.isolate.require)) {
-          debug.trace('Importing module in isolate mode:', mod);
-          options.isolate.require.push(mod);
-        }
         await import(mod);
       }
     }
@@ -132,6 +120,20 @@ function startFactory(program: Command): () => Promise<void> {
         );
         process.exitCode = 1;
         return;
+      }
+    }
+
+    // --isolate/--no-isolate
+    if (opts.isolate === false) {
+      options.isolate = false;
+    } else {
+      const isolate = resolveIsolate(options.isolate || opts.isolate);
+      if (isolate) {
+        isolate.require.push(...(opts.require ?? []));
+        for (const mod of opts.import ?? []) {
+          isolate.execArgv.push('--import', mod);
+        }
+        options.isolate = isolate;
       }
     }
 
